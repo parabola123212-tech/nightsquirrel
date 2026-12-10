@@ -1,9 +1,6 @@
 name: Update 꼬봉 ranking
 
 on:
-  schedule:
-    # 09:20 and 21:20 Asia/Seoul (UTC+09)
-    - cron: "20 0,12 * * *"
   workflow_dispatch:
   push:
     paths:
