@@ -1,9 +1,6 @@
 name: Update 몽몽단 ranking
 
 on:
-  schedule:
-    # 09:10 and 21:10 Asia/Seoul (UTC+09)
-    - cron: "10 0,12 * * *"
   workflow_dispatch:
   push:
     paths:
