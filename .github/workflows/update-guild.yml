@@ -1,0 +1,49 @@
+name: Update 밤과다람쥐 ranking
+
+on:
+  schedule:
+    # 09:00 and 21:00 Asia/Seoul (UTC+09)
+    - cron: "0 0,12 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/update.mjs'
+      - '.github/workflows/update-guild.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: guild-data-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install browser collector
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Collect current guild data
+        run: node scripts/update.mjs
+      - name: Commit validated data
+        run: |
+          if git diff --quiet -- data/latest.json data/portraits.json; then
+            echo "No data change"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/latest.json data/portraits.json
+          git commit -m "chore(data): refresh guild rankings"
+          git push
