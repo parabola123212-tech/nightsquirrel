@@ -1,9 +1,6 @@
 name: Update 밤과다람쥐 ranking
 
 on:
-  schedule:
-    # 09:00 and 21:00 Asia/Seoul (UTC+09)
-    - cron: "0 0,12 * * *"
   workflow_dispatch:
   push:
     paths:
