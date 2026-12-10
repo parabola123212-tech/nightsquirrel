@@ -45,6 +45,6 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore(data): refresh 몽몽단 rankings"
+          git commit -m "chore(data): refresh 몽몽단 rankings [skip netlify]"
           git pull --rebase origin main
           git push
