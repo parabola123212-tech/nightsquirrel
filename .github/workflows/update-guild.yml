@@ -2,16 +2,12 @@ name: Update 밤과다람쥐 ranking
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'scripts/update.mjs'
-      - '.github/workflows/update-guild.yml'
 
 permissions:
   contents: write
 
 concurrency:
-  group: guild-data-update
+  group: all-guild-data-refresh
   cancel-in-progress: false
 
 jobs:
