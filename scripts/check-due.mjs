@@ -1,11 +1,11 @@
-// Decide whether the most recent 09:00 or 21:00 KST collection slot was satisfied.
+// Decide whether the most recent 00:00 or 12:00 KST collection slot was satisfied.
 // This file runs on lightweight heartbeat jobs, BEFORE Playwright is installed.
 import fs from 'node:fs';
 const hour=3600000;
 const kst=new Date(Date.now()+9*hour);
 const y=kst.getUTCFullYear(),mo=kst.getUTCMonth(),d=kst.getUTCDate(),h=kst.getUTCHours();
-const targetHour=h>=21?21:h>=9?9:21;
-const targetDay=h>=9?d:d-1;
+const targetHour=h>=12?12:0;
+const targetDay=d;
 const target=Date.UTC(y,mo,targetDay,targetHour)-9*hour;
 const paths=[
   ['root','data/latest.json','due_root'],
