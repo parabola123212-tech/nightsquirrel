@@ -2,9 +2,8 @@ name: Scheduled guild refresh (3 guilds)
 
 on:
   schedule:
-    # Heartbeat at :17 and :47 UTC; check 09:00 / 21:00 Korea-time windows.
-    # Multiple attempts protect against delayed/dropped GitHub scheduled events.
-    - cron: "17,47 * * * *"
+    # Midnight and noon KST, with two retry checks per slot.
+    - cron: "0,20,40 3,15 * * *"
   workflow_dispatch:
   push:
     paths:
