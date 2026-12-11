@@ -2,13 +2,9 @@ name: Scheduled guild refresh (3 guilds)
 
 on:
   schedule:
-    # Midnight and noon KST, with two retry checks per slot.
-    - cron: "0,20,40 3,15 * * *"
+    # Midnight and noon KST; avoid repeated access-denied requests.
+    - cron: "0 3,15 * * *"
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/update-all.yml'
-      - 'scripts/check-due.mjs'
 
 permissions:
   contents: write
@@ -20,7 +16,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    timeout-minutes: 40
     steps:
       - name: Checkout snapshots and scripts
         uses: actions/checkout@v4
@@ -46,13 +42,31 @@ jobs:
         run: |
           failed=0
           if [ "${{ steps.due.outputs.due_root }}" = "true" ]; then
-            node scripts/update.mjs || failed=1
+            node scripts/update.mjs > /tmp/collector.log 2>&1 || failed=1
+            cat /tmp/collector.log
+            if grep -Eq 'HTTP (403|429)\b' /tmp/collector.log; then
+              echo "failed=1" >> "$GITHUB_OUTPUT"
+              echo "Access denied or rate limited; stopping remaining requests."
+              exit 0
+            fi
           fi
           if [ "${{ steps.due.outputs.due_mongmong }}" = "true" ]; then
-            node mongmong/scripts/update.mjs || failed=1
+            node mongmong/scripts/update.mjs > /tmp/collector.log 2>&1 || failed=1
+            cat /tmp/collector.log
+            if grep -Eq 'HTTP (403|429)\b' /tmp/collector.log; then
+              echo "failed=1" >> "$GITHUB_OUTPUT"
+              echo "Access denied or rate limited; stopping remaining requests."
+              exit 0
+            fi
           fi
           if [ "${{ steps.due.outputs.due_kkobong }}" = "true" ]; then
-            node kkobong/scripts/update.mjs || failed=1
+            node kkobong/scripts/update.mjs > /tmp/collector.log 2>&1 || failed=1
+            cat /tmp/collector.log
+            if grep -Eq 'HTTP (403|429)\b' /tmp/collector.log; then
+              echo "failed=1" >> "$GITHUB_OUTPUT"
+              echo "Access denied or rate limited; stopping remaining requests."
+              exit 0
+            fi
           fi
           echo "failed=$failed" >> "$GITHUB_OUTPUT"
       - name: Commit successfully collected snapshots without Netlify redeploy
