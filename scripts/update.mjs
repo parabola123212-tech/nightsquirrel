@@ -151,7 +151,7 @@ async function main() {
         break;
       } catch(e) {
         console.warn('Guild attempt',attempt,String(e));
-        if(attempt===3) throw e;
+        if(attempt===3 || /HTTP (403|429)\b/.test(String(e))) throw e;
         await nap(attempt*5000);
       }
     }
@@ -171,6 +171,7 @@ async function main() {
           raw=candidate; break;
         } catch(e) {
           console.warn('Character attempt',m.nick,attempt,String(e));
+          if (/HTTP (403|429)\b/.test(String(e))) throw e;
           if(attempt<3) await nap(attempt*2000);
         }
       }
