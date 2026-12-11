@@ -2,16 +2,12 @@ name: Update 몽몽단 ranking
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'mongmong/scripts/update.mjs'
-      - '.github/workflows/update-mongmong.yml'
 
 permissions:
   contents: write
 
 concurrency:
-  group: mongmong-data-update
+  group: all-guild-data-refresh
   cancel-in-progress: false
 
 jobs:
