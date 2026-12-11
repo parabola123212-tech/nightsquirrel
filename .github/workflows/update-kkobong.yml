@@ -2,16 +2,12 @@ name: Update 꼬봉 ranking
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'kkobong/scripts/update.mjs'
-      - '.github/workflows/update-kkobong.yml'
 
 permissions:
   contents: write
 
 concurrency:
-  group: kkobong-data-update
+  group: all-guild-data-refresh
   cancel-in-progress: false
 
 jobs:
