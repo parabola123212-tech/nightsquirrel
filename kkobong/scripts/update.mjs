@@ -94,6 +94,7 @@ async function loadCharacter(page,nick) {
 async function loadPortrait(page,nick) {
   return await page.evaluate(async ({server,nick}) => {
     const r = await fetch('/portrait/' + server + '/' + encodeURIComponent(nick));
+    if (r.status===403 || r.status===429) throw new Error('Portrait HTTP '+r.status);
     if (!r.ok) return null;
     const b = await r.blob();
     if (!b.type.startsWith('image/') || b.size > 1200000) return null;
@@ -152,21 +153,25 @@ async function main() {
     const portraits = {...oldPortraits};
     let okPortraits = 0;
     for (const [i,m] of members.entries()) {
+      const prior = old?.members?.find(x=>x.nick===m.nick);
       const raw = await loadCharacter(page,m.nick);
-      if (SCORING.filter(k=>raw.records[k]?.[1]).length < 2) {
-        throw new Error('Incomplete character content for ' + m.nick);
-      }
-      m.records = raw.records;
-      m.points = raw.points;
-      m.g7 = getGrowth(raw.points);
+      const valid = Object.fromEntries(Object.entries(raw.records).filter(([k,v])=>Array.isArray(v)&&v.length===6&&v[0]&&v[1]&&/^#?[\d,]+$/.test(v[5])));
+      m.records = {...(prior?.records||{}),...valid};
+      m.staleKeys = KEYS.filter(k=>!valid[k]);
+      m.stale = m.staleKeys.length>0;
+      m.detailStamp = m.stale ? (prior?.detailStamp||old?.stamp||null) : new Date().toISOString();
+      m.detailPower = m.stale ? (prior?.detailPower||prior?.power||null) : m.power;
+      m.points = raw.points.length ? raw.points : (prior?.points||[]);
+      m.g7 = getGrowth(m.points);
+      if(m.stale) console.warn('Incomplete content preserved:',m.nick,m.staleKeys.join(','));
       try {
         const image = await loadPortrait(page,m.nick);
         if (typeof image === 'string' && image.startsWith('data:image/')) {
           portraits[m.nick] = image; okPortraits++;
         }
-      } catch(e) { console.warn('Portrait unavailable',m.nick,String(e)); }
+      } catch(e) { if (/HTTP (403|429)/.test(String(e))) throw e; console.warn('Portrait unavailable',m.nick,String(e)); }
       console.log('Read',i+1,'/',members.length,m.nick);
-      await nap(550);
+      await nap(3000);
     }
 
     const periods = currentPeriods(members);
@@ -181,7 +186,7 @@ async function main() {
     const fresh = {
       stamp:new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})+' KST',
       master:(cleanLines(text).indexOf('마스터')>=0 ? cleanLines(text)[cleanLines(text).indexOf('마스터')+1] : old?.master)||'',
-      members, periods, matches:guildMatches(text),
+      members, partial:members.some(m=>m.stale), staleMembers:members.filter(m=>m.stale).map(m=>m.nick), periods, matches:guildMatches(text),
       prev:old?.members?.length ? [{stamp:old.stamp,master:old.master,members:old.members},...(old.prev||[])].slice(0,14) : []
     };
     if (members.length < 5 || members.some(m=>!m.power || !m.scores)) throw new Error('Validation failed');
