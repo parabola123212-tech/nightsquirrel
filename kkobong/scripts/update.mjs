@@ -141,9 +141,18 @@ async function main() {
     });
     const page = await context.newPage();
     const url = 'https://mkk.gg/guild/' + SERVER + '/' + encodeURIComponent(GUILD);
+    console.log('Opening guild page:',url);
     const response = await page.goto(url,{waitUntil:'domcontentloaded',timeout:65000});
+    console.log('HTTP:',response?.status(),'Title:',await page.title());
     if (!response || !response.ok()) throw new Error('Guild page HTTP ' + response?.status());
-    await page.waitForFunction(() => document.querySelector('main')?.innerText?.includes('길드원'),null,{timeout:50000});
+    try {
+      await page.waitForFunction(() => document.querySelector('main')?.innerText?.includes('길드원'),null,{timeout:50000});
+    } catch(e) {
+      console.error('Page title:',await page.title());
+      console.error('Page text:',(await page.locator('body').innerText().catch(()=>'' )).slice(0,600));
+      await page.screenshot({path:'guild-diagnostic.png'}).catch(()=>{});
+      throw e;
+    }
     const text = await page.locator('main').innerText();
     const members = guildMembers(text);
     console.log('Guild members:', members.length);
