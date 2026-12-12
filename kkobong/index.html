@@ -11,9 +11,11 @@ load(INITIAL_DATA);
 const REMOTE_DATA_BASE = 'https://raw.githubusercontent.com/parabola123212-tech/nightsquirrel/main/kkobong/data/';
 const LOCAL_DATA_BASE = 'data/';
 async function latestJSON(filename) {
-  const url=REMOTE_DATA_BASE+filename+'?t='+Date.now();
-  try { const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('GitHub HTTP '+r.status);return await r.json(); }
-  catch(e){console.warn('GitHub fetch failed; trying deployed fallback:',e);const r=await fetch(LOCAL_DATA_BASE+filename,{cache:'no-store'});if(!r.ok)throw e;return await r.json();}
+  const urls=[LOCAL_DATA_BASE+filename+'?v='+Date.now(),REMOTE_DATA_BASE+filename+'?v='+Date.now()];
+  const results=await Promise.allSettled(urls.map(async url=>{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();}));
+  const values=results.filter(x=>x.status==='fulfilled').map(x=>x.value);if(!values.length)throw Error('Data unavailable');
+  const stamp=x=>(String(x?.stamp||'').match(/\d+/g)||[]).slice(0,6).map(n=>n.padStart(2,'0')).join('');
+  return filename==='latest.json'?values.sort((a,b)=>stamp(b).localeCompare(stamp(a)))[0]:values[0];
 }
 async function refreshGuildData(){
   try{const d=await latestJSON('latest.json');if(!Array.isArray(d.members)||!d.members.length)throw Error('Invalid guild members');load(d);}
