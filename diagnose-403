@@ -1,0 +1,36 @@
+# 수동 실행 전용. 길드 페이지 문서 1건만 요청해 403 응답의 정체를 기록합니다.
+name: Diagnose MKK 403 (single request)
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: One document request
+        run: |
+          cat > diagnose.mjs <<'JS'
+          import { chromium } from 'playwright';
+          const browser = await chromium.launch();
+          const page = await browser.newPage({ javaScriptEnabled: false });
+          // 첫 문서 외의 하위 요청은 모두 차단
+          await page.route('**/*', r => r.request().isNavigationRequest() ? r.continue() : r.abort());
+          const res = await page.goto('https://mkk.gg/guild/scania3/' + encodeURIComponent('밤과다람쥐'));
+          console.log('status', res.status(), 'browser', browser.version());
+          const h = res.headers();
+          for (const k of ['date','server','via','retry-after','content-type','cf-ray','cf-mitigated','x-vercel-id','x-vercel-mitigated'])
+            if (h[k]) console.log(k + ':', h[k]);
+          if (res.status() >= 400) console.log((await res.text()).replace(/\s+/g, ' ').slice(0, 1500));
+          await browser.close();
+          JS
+          node diagnose.mjs
