@@ -73,7 +73,7 @@ function guildMatches(text) {
 
 async function loadCharacter(page,nick) {
   return await page.evaluate(async ({server,nick,keys}) => {
-    const r = await fetch('/char/' + server + '/' + encodeURIComponent(nick), {credentials:'same-origin',signal:AbortSignal.timeout(30000)});
+    const r = await fetch('/char/' + server + '/' + encodeURIComponent(nick), {credentials:'same-origin'});
     if (!r.ok) throw new Error(nick + ' HTTP ' + r.status);
     const html = (await r.text()).replace(/\\"/g, '"');
     const children = [...html.matchAll(/"children":"([^"]*)"/g)].map(x=>x[1]).filter(x=>x.trim());
@@ -93,7 +93,7 @@ async function loadCharacter(page,nick) {
 
 async function loadPortrait(page,nick) {
   return await page.evaluate(async ({server,nick}) => {
-    const r = await fetch('/portrait/' + server + '/' + encodeURIComponent(nick),{signal:AbortSignal.timeout(15000)});
+    const r = await fetch('/portrait/' + server + '/' + encodeURIComponent(nick));
     if (!r.ok) return null;
     const b = await r.blob();
     if (!b.type.startsWith('image/') || b.size > 1200000) return null;
@@ -140,21 +140,10 @@ async function main() {
     });
     const page = await context.newPage();
     const url = 'https://mkk.gg/guild/' + SERVER + '/' + encodeURIComponent(GUILD);
-    let text;
-    for (let attempt=1;attempt<=3;attempt++) {
-      try {
-        const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:120000});
-        if (!response || !response.ok()) throw new Error('Guild page HTTP '+response?.status());
-        await page.waitForFunction(() => document.querySelector('main')?.innerText?.includes('길드원'),null,{timeout:120000});
-        text=await page.locator('main').innerText();
-        guildMembers(text);
-        break;
-      } catch(e) {
-        console.warn('Guild attempt',attempt,String(e));
-        if(attempt===3 || /HTTP (403|429)\b/.test(String(e))) throw e;
-        await nap(attempt*5000);
-      }
-    }
+    const response = await page.goto(url,{waitUntil:'domcontentloaded',timeout:65000});
+    if (!response || !response.ok()) throw new Error('Guild page HTTP ' + response?.status());
+    await page.waitForFunction(() => document.querySelector('main')?.innerText?.includes('길드원'),null,{timeout:50000});
+    const text = await page.locator('main').innerText();
     const members = guildMembers(text);
     console.log('Guild members:', members.length);
     if (old?.members?.length && members.length < Math.ceil(old.members.length*.7))
@@ -163,25 +152,13 @@ async function main() {
     const portraits = {...oldPortraits};
     let okPortraits = 0;
     for (const [i,m] of members.entries()) {
-      let raw;
-      for(let attempt=1;attempt<=3;attempt++){
-        try {
-          const candidate=await loadCharacter(page,m.nick);
-          if(SCORING.filter(k=>candidate.records[k]?.[1]).length<2) throw new Error('Incomplete character content');
-          raw=candidate; break;
-        } catch(e) {
-          console.warn('Character attempt',m.nick,attempt,String(e));
-          if (/HTTP (403|429)\b/.test(String(e))) throw e;
-          if(attempt<3) await nap(attempt*2000);
-        }
+      const raw = await loadCharacter(page,m.nick);
+      if (SCORING.filter(k=>raw.records[k]?.[1]).length < 2) {
+        throw new Error('Incomplete character content for ' + m.nick);
       }
-      if(raw){
-        m.records=raw.records; m.points=raw.points; m.g7=getGrowth(raw.points);
-      } else {
-        const previous=old?.members?.find(x=>x.nick===m.nick);
-        m.records=previous?.records||{}; m.points=previous?.points||[]; m.g7=previous?.g7??null;
-        m.stale=true; m.detailStamp=previous?.detailStamp||(!previous?.stale&&previous?old.stamp:null);
-      }
+      m.records = raw.records;
+      m.points = raw.points;
+      m.g7 = getGrowth(raw.points);
       try {
         const image = await loadPortrait(page,m.nick);
         if (typeof image === 'string' && image.startsWith('data:image/')) {
@@ -192,8 +169,7 @@ async function main() {
       await nap(550);
     }
 
-    if (!members.some(m=>!m.stale)) throw new Error('All character details failed');
-    const periods = currentPeriods(members.filter(m=>!m.stale));
+    const periods = currentPeriods(members);
     for (const m of members) {
       const scores = {};
       for (const key of SCORING) {
@@ -206,7 +182,6 @@ async function main() {
       stamp:new Date().toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})+' KST',
       master:(cleanLines(text).indexOf('마스터')>=0 ? cleanLines(text)[cleanLines(text).indexOf('마스터')+1] : old?.master)||'매미형',
       members, periods, matches:guildMatches(text),
-      partial:members.some(m=>m.stale), staleMembers:members.filter(m=>m.stale).map(m=>m.nick),
       prev:old?.members?.length ? [{stamp:old.stamp,master:old.master,members:old.members},...(old.prev||[])].slice(0,14) : []
     };
     if (members.length < 5 || members.some(m=>!m.power || !m.scores)) throw new Error('Validation failed');
