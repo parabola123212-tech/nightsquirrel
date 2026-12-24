@@ -19,15 +19,37 @@ const { guildMembers, guildMatches, getGrowth, KEYS, SCORING } = new Function(
   between('function guildMembers','async function loadCharacter') + between('function getGrowth','async function main') +
   'return {guildMembers,guildMatches,getGrowth,KEYS,SCORING};')();
 
-function parseCharacter(rawHtml) {
-  const html = rawHtml.replace(/\\"/g,'"');
-  const children = [...html.matchAll(/"children":"([^"]*)"/g)].map(x=>x[1]).filter(x=>x.trim());
+// 저장한 HTML 은 브라우저가 그린 화면이므로, 원본 데이터가 아니라 화면 글자를 읽습니다.
+function parseCharacter(text) {
+  const begin = text.indexOf('컨텐츠 점수'), end = text.indexOf('성장 히스토리');
+  if (begin < 0 || end < begin) return null;
+  const section = text.slice(begin, end);
   const records = {};
-  for (const key of KEYS) { const i = children.lastIndexOf(key); if (i>=0) records[key] = children.slice(i+1,i+7); }
-  let points = [];
-  const p = html.match(/"points":(\[[^\]]*\])/);
-  if (p) { try { points = JSON.parse(p[1]); } catch {} }
-  return { records, points };
+  for (const key of KEYS) {
+    const m = section.match(new RegExp(key.replace('보스대전','보스 ?대전') +
+      '\\s*(\\d+단계|\\d{1,2}\\.\\d{1,2}\\s*~\\s*\\d{1,2}\\.\\d{1,2})\\s*(.+?)\\s*전체\\s*(#[\\d,]+)\\s*(스카니아\\d+)\\s*(#[\\d,]+)'));
+    if (m) records[key] = [m[1], m[2].trim(), '전체', m[3], m[4], m[5]];
+  }
+  const head = text.slice(0, begin);
+  const power = head.match(/전투력\s*\n\s*([\d,]+\s*[해경조억만][^\n]*)/)?.[1].trim();
+  if (!power || !SCORING.some(k => records[k])) return null;
+  const number = re => { const v = head.match(re)?.[1]; return v ? Number(v.replace(/,/g,'')) : undefined; };
+  const info = { power, level: number(/레벨\s*\n\s*(\d+)/), popularity: number(/인기도\s*\n\s*([\d,]+)/), serverRank: number(/서버 랭킹\s*\n\s*#([\d,]+)/) };
+  for (const k of Object.keys(info)) if (info[k] === undefined) delete info[k];
+  return { records, info, updated: text.match(/데이터 최종 갱신\s*(\d\d)-(\d\d)\s+(\d\d):(\d\d)/) };
+}
+
+function toNumber(s) {
+  const unit = { 해:1e20, 경:1e16, 조:1e12, 억:1e8, 만:1e4, '':1 };
+  let n = 0;
+  for (const [,v,u] of String(s).replace(/[,\s]/g,'').matchAll(/([\d.]+)(해|경|조|억|만|$)/g)) n += Number(v)*unit[u];
+  return n;
+}
+
+// 저장 파일에는 날짜별 전투력 목록이 없어, 기존 기록에 이번 전투력 하루치를 덧붙입니다.
+function addPoint(points, date, power) {
+  return [...(points||[]).filter(x => x.date !== date), { date, value: toNumber(power), label: power }]
+    .sort((a,b) => a.date.localeCompare(b.date));
 }
 
 // Chrome 의 Ctrl+S 는 "saved from url=" 주석을 남깁니다. 없으면 <title> 을 봅니다.
@@ -69,11 +91,15 @@ try {
   for (const file of files) {
     const html = fs.readFileSync(path.join(INBOX,file),'utf8');
     const character = characterId(html, db);
-    const parsed = parseCharacter(html);
-    if (character && SCORING.filter(k=>parsed.records[k]?.[1]).length>=2) { details.push({...character,...parsed,file}); continue; }
     try {
       await page.setContent(html,{waitUntil:'domcontentloaded'});
       const text = await page.locator('main').innerText({timeout:10000});
+      if (character) {
+        const parsed = parseCharacter(text);
+        if (!parsed) throw new Error('캐릭터 점수를 읽지 못했습니다');
+        details.push({...character,...parsed,file});
+        continue;
+      }
       const members = guildMembers(text);
       const g = db.find(g => members.filter(m=>g.data.members.some(o=>o.nick===m.nick)).length > members.length/2);
       if (!g || members.length < Math.ceil(g.data.members.length*.7)) throw new Error('길드를 특정할 수 없거나 인원이 30% 넘게 줄었습니다');
@@ -93,7 +119,13 @@ for (const g of db) {
     const d = mine.find(x=>x.nick===m.nick);
     const next = { ...o, ...m };
     if (d) {
-      Object.assign(next,{ records:d.records, points:d.points, g7:getGrowth(d.points), detailStamp:now, detailPower:next.power });
+      const u = d.updated, today = new Date(Date.now()+9*3600000);
+      let year = today.getUTCFullYear();
+      if (u && Number(u[1]) > today.getUTCMonth()+1) year--;
+      const date = u ? `${year}-${u[1]}-${u[2]}` : today.toISOString().slice(0,10);
+      if (!roster) Object.assign(next, d.info);
+      const points = addPoint(o.points, date, d.info.power);
+      Object.assign(next,{ records:{...o.records,...d.records}, points, g7:getGrowth(points), detailStamp:now, detailPower:d.info.power });
       delete next.stale;
     } else {
       next.records = o.records||{}; next.points = o.points||[]; next.g7 = o.g7??null;
